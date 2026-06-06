@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>漢字 音訓 4択クイズ</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .choice-btn:focus { outline:3px solid #2563eb; outline-offset:2px; }
+  .kanji-display { font-family: "Hiragino Mincho Pro", "Yu Mincho", serif; font-size: 96px; line-height:1; }
+</style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+<div class="max-w-3xl mx-auto p-4">
+  <header class="mb-4">
+    <h1 class="text-2xl font-bold">漢字 音訓 4択クイズ</h1>
+    <p class="text-xs text-slate-500 mt-1">常用漢字 200 字より出題</p>
+  </header>
+
+  <section class="bg-white rounded-lg shadow p-4 mb-4" aria-label="設定">
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <label class="text-sm">
+        <span class="block mb-1 font-medium">モード</span>
+        <select id="mode" class="w-full border border-slate-300 rounded px-2 py-1">
+          <option value="mix">音訓 混在</option>
+          <option value="on">音読み</option>
+          <option value="kun">訓読み</option>
+        </select>
+      </label>
+      <label class="text-sm">
+        <span class="block mb-1 font-medium">送り仮名</span>
+        <select id="okuri" class="w-full border border-slate-300 rounded px-2 py-1">
+          <option value="show">表示</option>
+          <option value="hide">非表示</option>
+        </select>
+      </label>
+      <div class="flex items-end">
+        <button id="start" class="bg-blue-600 hover:bg-blue-700 text-white rounded px-3 py-1.5 text-sm w-full">出題開始</button>
+      </div>
+      <div class="flex items-end">
+        <button id="review" class="bg-amber-600 hover:bg-amber-700 text-white rounded px-3 py-1.5 text-sm w-full" disabled>復習モード</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="bg-white rounded-lg shadow p-4 mb-4" aria-label="進捗">
+    <div class="flex justify-between text-sm mb-1">
+      <span>第 <span id="qIdx">0</span> 問</span>
+      <span>正答率(直近30): <span id="rate">-</span></span>
+    </div>
+    <div class="w-full bg-slate-200 rounded h-2" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="bar-wrap">
+      <div id="bar" class="bg-blue-500 h-2 rounded" style="width:0%"></div>
+    </div>
+  </section>
+
+  <main id="quiz" class="bg-white rounded-lg shadow p-4 mb-4" aria-live="polite">
+    <div class="text-sm text-slate-500">「出題開始」を押してください。</div>
+  </main>
+
+  <section class="bg-white rounded-lg shadow p-4 mb-4" aria-label="誤答漢字">
+    <h2 class="font-bold mb-2">誤答漢字一覧（誤答回数 TOP20）</h2>
+    <ul id="wrong" class="text-sm flex flex-wrap gap-2"></ul>
+  </section>
+
+  <section class="bg-white rounded-lg shadow p-4 mb-4" aria-label="履歴">
+    <h2 class="font-bold mb-2">学習履歴（直近30問）</h2>
+    <ul id="history" class="text-xs space-y-0.5 max-h-48 overflow-auto"></ul>
+    <button id="reset" class="mt-2 text-xs text-red-600 underline">履歴リセット</button>
+  </section>
+</div>
+
+<script>
+"use strict";
+// ===== 常用漢字200字データ =====
+// k: 漢字, on: 音読み配列, kun: {y:訓読み, o:送り仮名}配列, ex: 例語
+const KANJI = [
+ {k:"日",on:["ニチ","ジツ"],kun:[{y:"ひ"},{y:"か"}],ex:"日曜"},
+ {k:"月",on:["ゲツ","ガツ"],kun:[{y:"つき"}],ex:"月光"},
+ {k:"火",on:["カ"],kun:[{y:"ひ"}],ex:"火事"},
+ {k:"水",on:["スイ"],kun:[{y:"みず"}],ex:"水道"},
+ {k:"木",on:["モク","ボク"],kun:[{y:"き"}],ex:"木材"},
+ {k:"金",on:["キン","コン"],kun:[{y:"かね"}],ex:"金属"},
+ {k:"土",on:["ド","ト"],kun:[{y:"つち"}],ex:"土地"},
+ {k:"山",on:["サン"],kun:[{y:"やま"}],ex:"山頂"},
+ {k:"川",on:["セン"],kun:[{y:"かわ"}],ex:"河川"},
+ {k:"田",on:["デン"],kun:[{y:"た"}],ex:"水田"},
+ {k:"人",on:["ジン","ニン"],kun:[{y:"ひと"}],ex:"人間"},
+ {k:"口",on:["コウ","ク"],kun:[{y:"くち"}],ex:"人口"},
+ {k:"目",on:["モク","ボク"],kun:[{y:"め"}],ex:"目的"},
+ {k:"耳",on:["ジ"],kun:[{y:"みみ"}],ex:"耳鼻"},
+ {k:"手",on:["シュ"],kun:[{y:"て"}],ex:"手段"},
+ {k:"足",on:["ソク"],kun:[{y:"あし"},{y:"た",o:"りる"}],ex:"足跡"},
+ {k:"力",on:["リョク","リキ"],kun:[{y:"ちから"}],ex:"努力"},
+ {k:"心",on:["シン"],kun:[{y:"こころ"}],ex:"心臓"},
+ {k:"大",on:["ダイ","タイ"],kun:[{y:"おお",o:"きい"}],ex:"大学"},
+ {k:"小",on:["ショウ"],kun:[{y:"ちい",o:"さい"},{y:"こ"}],ex:"小型"},
+ {k:"中",on:["チュウ"],kun:[{y:"なか"}],ex:"中央"},
+ {k:"上",on:["ジョウ","ショウ"],kun:[{y:"うえ"},{y:"あ",o:"げる"}],ex:"上昇"},
+ {k:"下",on:["カ","ゲ"],kun:[{y:"した"},{y:"さ",o:"げる"}],ex:"下降"},
+ {k:"左",on:["サ"],kun:[{y:"ひだり"}],ex:"左折"},
+ {k:"右",on:["ウ","ユウ"],kun:[{y:"みぎ"}],ex:"右側"},
+ {k:"前",on:["ゼン"],kun:[{y:"まえ"}],ex:"前進"},
+ {k:"後",on:["ゴ","コウ"],kun:[{y:"うし",o:"ろ"},{y:"あと"}],ex:"後方"},
+ {k:"内",on:["ナイ"],kun:[{y:"うち"}],ex:"内部"},
+ {k:"外",on:["ガイ","ゲ"],kun:[{y:"そと"},{y:"はず",o:"す"}],ex:"外国"},
+ {k:"東",on:["トウ"],kun:[{y:"ひがし"}],ex:"東京"},
+ {k:"西",on:["セイ","サイ"],kun:[{y:"にし"}],ex:"西部"},
+ {k:"南",on:["ナン"],kun:[{y:"みなみ"}],ex:"南北"},
+ {k:"北",on:["ホク"],kun:[{y:"きた"}],ex:"北海道"},
+ {k:"年",on:["ネン"],kun:[{y:"とし"}],ex:"年齢"},
+ {k:"時",on:["ジ"],kun:[{y:"とき"}],ex:"時間"},
+ {k:"分",on:["ブン","フン","ブ"],kun:[{y:"わ",o:"ける"}],ex:"分割"},
+ {k:"秒",on:["ビョウ"],kun:[],ex:"秒速"},
+ {k:"週",on:["シュウ"],kun:[],ex:"週末"},
+ {k:"今",on:["コン","キン"],kun:[{y:"いま"}],ex:"今月"},
+ {k:"半",on:["ハン"],kun:[{y:"なか",o:"ば"}],ex:"半分"},
+ {k:"百",on:["ヒャク"],kun:[],ex:"百年"},
+ {k:"千",on:["セン"],kun:[{y:"ち"}],ex:"千円"},
+ {k:"万",on:["マン","バン"],kun:[],ex:"万能"},
+ {k:"円",on:["エン"],kun:[{y:"まる",o:"い"}],ex:"円形"},
+ {k:"国",on:["コク"],kun:[{y:"くに"}],ex:"国家"},
+ {k:"都",on:["ト","ツ"],kun:[{y:"みやこ"}],ex:"都市"},
+ {k:"道",on:["ドウ","トウ"],kun:[{y:"みち"}],ex:"道路"},
+ {k:"駅",on:["エキ"],kun:[],ex:"駅前"},
+ {k:"市",on:["シ"],kun:[{y:"いち"}],ex:"市役所"},
+ {k:"町",on:["チョウ"],kun:[{y:"まち"}],ex:"町内"},
+ {k:"村",on:["ソン"],kun:[{y:"むら"}],ex:"村長"},
+ {k:"家",on:["カ","ケ"],kun:[{y:"いえ"},{y:"や"}],ex:"家族"},
+ {k:"室",on:["シツ"],kun:[{y:"むろ"}],ex:"教室"},
+ {k:"門",on:["モン"],kun:[{y:"かど"}],ex:"門前"},
+ {k:"戸",on:["コ"],kun:[{y:"と"}],ex:"戸口"},
+ {k:"校",on:["コウ"],kun:[],ex:"学校"},
+ {k:"学",on:["ガク"],kun:[{y:"まな",o:"ぶ"}],ex:"学生"},
+ {k:"生",on:["セイ","ショウ"],kun:[{y:"い",o:"きる"},{y:"う",o:"む"}],ex:"生活"},
+ {k:"先",on:["セン"],kun:[{y:"さき"}],ex:"先生"},
+ {k:"父",on:["フ"],kun:[{y:"ちち"}],ex:"父親"},
+ {k:"母",on:["ボ"],kun:[{y:"はは"}],ex:"母親"},
+ {k:"兄",on:["ケイ","キョウ"],kun:[{y:"あに"}],ex:"兄弟"},
+ {k:"弟",on:["テイ","ダイ"],kun:[{y:"おとうと"}],ex:"弟妹"},
+ {k:"姉",on:["シ"],kun:[{y:"あね"}],ex:"姉妹"},
+ {k:"妹",on:["マイ"],kun:[{y:"いもうと"}],ex:"姉妹"},
+ {k:"子",on:["シ","ス"],kun:[{y:"こ"}],ex:"子供"},
+ {k:"友",on:["ユウ"],kun:[{y:"とも"}],ex:"友人"},
+ {k:"行",on:["コウ","ギョウ"],kun:[{y:"い",o:"く"},{y:"おこな",o:"う"}],ex:"行動"},
+ {k:"来",on:["ライ"],kun:[{y:"く",o:"る"}],ex:"来月"},
+ {k:"見",on:["ケン"],kun:[{y:"み",o:"る"}],ex:"意見"},
+ {k:"聞",on:["ブン","モン"],kun:[{y:"き",o:"く"}],ex:"新聞"},
+ {k:"言",on:["ゲン","ゴン"],kun:[{y:"い",o:"う"}],ex:"言語"},
+ {k:"話",on:["ワ"],kun:[{y:"はな",o:"す"}],ex:"会話"},
+ {k:"読",on:["ドク","トク"],kun:[{y:"よ",o:"む"}],ex:"読書"},
+ {k:"書",on:["ショ"],kun:[{y:"か",o:"く"}],ex:"書道"},
+ {k:"立",on:["リツ"],kun:[{y:"た",o:"つ"}],ex:"立春"},
+ {k:"歩",on:["ホ","ブ"],kun:[{y:"ある",o:"く"}],ex:"歩行"},
+ {k:"走",on:["ソウ"],kun:[{y:"はし",o:"る"}],ex:"走者"},
+ {k:"食",on:["ショク"],kun:[{y:"た",o:"べる"}],ex:"食事"},
+ {k:"飲",on:["イン"],kun:[{y:"の",o:"む"}],ex:"飲料"},
+ {k:"買",on:["バイ"],kun:[{y:"か",o:"う"}],ex:"売買"},
+ {k:"売",on:["バイ"],kun:[{y:"う",o:"る"}],ex:"販売"},
+ {k:"作",on:["サク","サ"],kun:[{y:"つく",o:"る"}],ex:"作品"},
+ {k:"思",on:["シ"],kun:[{y:"おも",o:"う"}],ex:"思考"},
+ {k:"考",on:["コウ"],kun:[{y:"かんが",o:"える"}],ex:"考察"},
+ {k:"知",on:["チ"],kun:[{y:"し",o:"る"}],ex:"知識"},
+ {k:"教",on:["キョウ"],kun:[{y:"おし",o:"える"}],ex:"教育"},
+ {k:"会",on:["カイ","エ"],kun:[{y:"あ",o:"う"}],ex:"会議"},
+ {k:"社",on:["シャ"],kun:[{y:"やしろ"}],ex:"会社"},
+ {k:"店",on:["テン"],kun:[{y:"みせ"}],ex:"店員"},
+ {k:"場",on:["ジョウ"],kun:[{y:"ば"}],ex:"場所"},
+ {k:"所",on:["ショ"],kun:[{y:"ところ"}],ex:"住所"},
+ {k:"地",on:["チ","ジ"],kun:[],ex:"地球"},
+ {k:"海",on:["カイ"],kun:[{y:"うみ"}],ex:"海岸"},
+ {k:"空",on:["クウ"],kun:[{y:"そら"},{y:"あ",o:"く"}],ex:"空気"},
+ {k:"天",on:["テン"],kun:[{y:"あめ"}],ex:"天気"},
+ {k:"雨",on:["ウ"],kun:[{y:"あめ"}],ex:"雨季"},
+ {k:"雪",on:["セツ"],kun:[{y:"ゆき"}],ex:"雪山"},
+ {k:"風",on:["フウ","フ"],kun:[{y:"かぜ"}],ex:"風景"},
+ {k:"花",on:["カ"],kun:[{y:"はな"}],ex:"花束"},
+ {k:"草",on:["ソウ"],kun:[{y:"くさ"}],ex:"草原"},
+ {k:"林",on:["リン"],kun:[{y:"はやし"}],ex:"森林"},
+ {k:"森",on:["シン"],kun:[{y:"もり"}],ex:"森林"},
+ {k:"石",on:["セキ","シャク"],kun:[{y:"いし"}],ex:"石炭"},
+ {k:"竹",on:["チク"],kun:[{y:"たけ"}],ex:"竹林"},
+ {k:"魚",on:["ギョ"],kun:[{y:"さかな"},{y:"うお"}],ex:"魚類"},
+ {k:"鳥",on:["チョウ"],kun:[{y:"とり"}],ex:"鳥類"},
+ {k:"犬",on:["ケン"],kun:[{y:"いぬ"}],ex:"犬歯"},
+ {k:"牛",on:["ギュウ"],kun:[{y:"うし"}],ex:"牛肉"},
+ {k:"馬",on:["バ"],kun:[{y:"うま"}],ex:"乗馬"},
+ {k:"虫",on:["チュウ"],kun:[{y:"むし"}],ex:"昆虫"},
+ {k:"米",on:["ベイ","マイ"],kun:[{y:"こめ"}],ex:"米国"},
+ {k:"麦",on:["バク"],kun:[{y:"むぎ"}],ex:"麦芽"},
+ {k:"茶",on:["チャ","サ"],kun:[],ex:"茶道"},
+ {k:"肉",on:["ニク"],kun:[],ex:"筋肉"},
+ {k:"色",on:["ショク","シキ"],kun:[{y:"いろ"}],ex:"色彩"},
+ {k:"白",on:["ハク","ビャク"],kun:[{y:"しろ"}],ex:"白紙"},
+ {k:"黒",on:["コク"],kun:[{y:"くろ"}],ex:"黒板"},
+ {k:"赤",on:["セキ","シャク"],kun:[{y:"あか"}],ex:"赤色"},
+ {k:"青",on:["セイ","ショウ"],kun:[{y:"あお"}],ex:"青年"},
+ {k:"音",on:["オン","イン"],kun:[{y:"おと"}],ex:"音楽"},
+ {k:"楽",on:["ガク","ラク"],kun:[{y:"たの",o:"しい"}],ex:"音楽"},
+ {k:"歌",on:["カ"],kun:[{y:"うた"}],ex:"歌手"},
+ {k:"絵",on:["カイ","エ"],kun:[],ex:"絵画"},
+ {k:"画",on:["ガ","カク"],kun:[],ex:"画像"},
+ {k:"電",on:["デン"],kun:[],ex:"電気"},
+ {k:"気",on:["キ","ケ"],kun:[],ex:"気温"},
+ {k:"光",on:["コウ"],kun:[{y:"ひかり"}],ex:"光線"},
+ {k:"星",on:["セイ","ショウ"],kun:[{y:"ほし"}],ex:"星座"},
+ {k:"線",on:["セン"],kun:[],ex:"直線"},
+ {k:"形",on:["ケイ","ギョウ"],kun:[{y:"かたち"},{y:"かた"}],ex:"形式"},
+ {k:"丸",on:["ガン"],kun:[{y:"まる"}],ex:"丸薬"},
+ {k:"角",on:["カク"],kun:[{y:"かど"},{y:"つの"}],ex:"角度"},
+ {k:"長",on:["チョウ"],kun:[{y:"なが",o:"い"}],ex:"長期"},
+ {k:"短",on:["タン"],kun:[{y:"みじか",o:"い"}],ex:"短期"},
+ {k:"高",on:["コウ"],kun:[{y:"たか",o:"い"}],ex:"高校"},
+ {k:"低",on:["テイ"],kun:[{y:"ひく",o:"い"}],ex:"低音"},
+ {k:"多",on:["タ"],kun:[{y:"おお",o:"い"}],ex:"多数"},
+ {k:"少",on:["ショウ"],kun:[{y:"すく",o:"ない"}],ex:"少年"},
+ {k:"新",on:["シン"],kun:[{y:"あたら",o:"しい"}],ex:"新聞"},
+ {k:"古",on:["コ"],kun:[{y:"ふる",o:"い"}],ex:"古代"},
+ {k:"強",on:["キョウ","ゴウ"],kun:[{y:"つよ",o:"い"}],ex:"強力"},
+ {k:"弱",on:["ジャク"],kun:[{y:"よわ",o:"い"}],ex:"弱点"},
+ {k:"早",on:["ソウ","サッ"],kun:[{y:"はや",o:"い"}],ex:"早朝"},
+ {k:"遅",on:["チ"],kun:[{y:"おそ",o:"い"}],ex:"遅刻"},
+ {k:"明",on:["メイ","ミョウ"],kun:[{y:"あか",o:"るい"}],ex:"明日"},
+ {k:"暗",on:["アン"],kun:[{y:"くら",o:"い"}],ex:"暗黒"},
+ {k:"暑",on:["ショ"],kun:[{y:"あつ",o:"い"}],ex:"暑中"},
+ {k:"寒",on:["カン"],kun:[{y:"さむ",o:"い"}],ex:"寒気"},
+ {k:"温",on:["オン"],kun:[{y:"あたた",o:"かい"}],ex:"温度"},
+ {k:"冷",on:["レイ"],kun:[{y:"つめ",o:"たい"}],ex:"冷蔵"},
+ {k:"重",on:["ジュウ","チョウ"],kun:[{y:"おも",o:"い"}],ex:"重要"},
+ {k:"軽",on:["ケイ"],kun:[{y:"かる",o:"い"}],ex:"軽量"},
+ {k:"広",on:["コウ"],kun:[{y:"ひろ",o:"い"}],ex:"広告"},
+ {k:"狭",on:["キョウ"],kun:[{y:"せま",o:"い"}],ex:"狭量"},
+ {k:"近",on:["キン"],kun:[{y:"ちか",o:"い"}],ex:"近所"},
+ {k:"遠",on:["エン"],kun:[{y:"とお",o:"い"}],ex:"遠方"},
+ {k:"安",on:["アン"],kun:[{y:"やす",o:"い"}],ex:"安心"},
+ {k:"危",on:["キ"],kun:[{y:"あぶ",o:"ない"}],ex:"危険"},
+ {k:"正",on:["セイ","ショウ"],kun:[{y:"ただ",o:"しい"}],ex:"正解"},
+ {k:"誤",on:["ゴ"],kun:[{y:"あやま",o:"る"}],ex:"誤解"},
+ {k:"真",on:["シン"],kun:[{y:"ま"}],ex:"真実"},
+ {k:"美",on:["ビ"],kun:[{y:"うつく",o:"しい"}],ex:"美人"},
+ {k:"良",on:["リョウ"],kun:[{y:"よ",o:"い"}],ex:"良好"},
+ {k:"悪",on:["アク","オ"],kun:[{y:"わる",o:"い"}],ex:"悪人"},
+ {k:"楽",on:["ガク","ラク"],kun:[{y:"たの",o:"しい"}],ex:"楽園"},
+ {k:"悲",on:["ヒ"],kun:[{y:"かな",o:"しい"}],ex:"悲劇"},
+ {k:"喜",on:["キ"],kun:[{y:"よろこ",o:"ぶ"}],ex:"喜怒"},
+ {k:"怒",on:["ド"],kun:[{y:"おこ",o:"る"}],ex:"怒気"},
+ {k:"愛",on:["アイ"],kun:[],ex:"愛情"},
+ {k:"恋",on:["レン"],kun:[{y:"こい"}],ex:"恋愛"},
+ {k:"夢",on:["ム"],kun:[{y:"ゆめ"}],ex:"夢想"},
+ {k:"希",on:["キ"],kun:[],ex:"希望"},
+ {k:"望",on:["ボウ"],kun:[{y:"のぞ",o:"む"}],ex:"願望"},
+ {k:"願",on:["ガン"],kun:[{y:"ねが",o:"う"}],ex:"願書"},
+ {k:"幸",on:["コウ"],kun:[{y:"しあわ",o:"せ"}],ex:"幸福"},
+ {k:"福",on:["フク"],kun:[],ex:"幸福"},
+ {k:"運",on:["ウン"],kun:[{y:"はこ",o:"ぶ"}],ex:"運動"},
+ {k:"命",on:["メイ","ミョウ"],kun:[{y:"いのち"}],ex:"生命"},
+ {k:"死",on:["シ"],kun:[{y:"し",o:"ぬ"}],ex:"死亡"},
+ {k:"病",on:["ビョウ"],kun:[{y:"やまい"}],ex:"病気"},
+ {k:"医",on:["イ"],kun:[],ex:"医者"},
+ {k:"薬",on:["ヤク"],kun:[{y:"くすり"}],ex:"薬局"},
+ {k:"体",on:["タイ","テイ"],kun:[{y:"からだ"}],ex:"体力"},
+ {k:"頭",on:["トウ","ズ"],kun:[{y:"あたま"}],ex:"頭脳"},
+ {k:"顔",on:["ガン"],kun:[{y:"かお"}],ex:"顔面"},
+ {k:"声",on:["セイ","ショウ"],kun:[{y:"こえ"}],ex:"音声"},
+ {k:"歯",on:["シ"],kun:[{y:"は"}],ex:"歯科"},
+ {k:"血",on:["ケツ"],kun:[{y:"ち"}],ex:"血液"},
+ {k:"骨",on:["コツ"],kun:[{y:"ほね"}],ex:"骨折"},
+ {k:"皮",on:["ヒ"],kun:[{y:"かわ"}],ex:"皮膚"},
+ {k:"毛",on:["モウ"],kun:[{y:"け"}],ex:"毛皮"},
+ {k:"羽",on:["ウ"],kun:[{y:"はね"}],ex:"羽毛"},
+ {k:"卵",on:["ラン"],kun:[{y:"たまご"}],ex:"卵黄"},
+ {k:"米",on:["ベイ","マイ"],kun:[{y:"こめ"}],ex:"白米"},
+ {k:"塩",on:["エン"],kun:[{y:"しお"}],ex:"食塩"},
+ {k:"糖",on:["トウ"],kun:[],ex:"砂糖"},
+ {k:"油",on:["ユ"],kun:[{y:"あぶら"}],ex:"油田"},
+ {k:"酒",on:["シュ"],kun:[{y:"さけ"}],ex:"酒場"},
+ {k:"味",on:["ミ"],kun:[{y:"あじ"}],ex:"味覚"},
+ {k:"香",on:["コウ","キョウ"],kun:[{y:"かお",o:"り"}],ex:"香水"},
+ {k:"音",on:["オン","イン"],kun:[{y:"おと"}],ex:"音響"},
+ {k:"色",on:["ショク","シキ"],kun:[{y:"いろ"}],ex:"色彩"},
+ {k:"鉄",on:["テツ"],kun:[],ex:"鉄道"},
+ {k:"銀",on:["ギン"],kun:[],ex:"銀行"},
+ {k:"銅",on:["ドウ"],kun:[],ex:"銅像"},
+ {k:"紙",on:["シ"],kun:[{y:"かみ"}],ex:"用紙"},
+ {k:"布",on:["フ"],kun:[{y:"ぬの"}],ex:"布団"},
+ {k:"糸",on:["シ"],kun:[{y:"いと"}],ex:"糸口"},
+ {k:"絵",on:["カイ","エ"],kun:[],ex:"絵本"}
+];
+
+// 重複除去（kでユニーク化）
+const KSET = new Map();
+KANJI.forEach(k=>{ if(!KSET.has(k.k)) KSET.set(k.k,k); });
+const POOL = Array.from(KSET.values());
+
+// ===== 状態 =====
+const LS_HIST="kanji_hist", LS_WRONG="kanji_wrong";
+let history = JSON.parse(localStorage.getItem(LS_HIST)||"[]");
+let wrongCounts = JSON.parse(localStorage.getItem(LS_WRONG)||"{}");
+let queue = [];
+let wrongInSession = [];
+let qIdx = 0;
+let current = null;
+
+function saveHist(){ localStorage.setItem(LS_HIST,JSON.stringify(history.slice(-30))); localStorage.setItem(LS_WRONG,JSON.stringify(wrongCounts)); }
+
+function pickType(kanji){
+  const mode = document.getElementById("mode").value;
+  if(mode==="on") return "on";
+  if(mode==="kun") return "kun";
+  // mix: ランダム、ただし片方しかなければそちら
+  if(kanji.on.length===0) return "kun";
+  if(kanji.kun.length===0) return "on";
+  return Math.random()<0.5?"on":"kun";
+}
+
+function readingOf(kanji,type,withOkuri){
+  const arr = type==="on"?kanji.on:kanji.kun;
+  if(arr.length===0) return null;
+  const pick = arr[Math.floor(Math.random()*arr.length)];
+  if(type==="on") return pick;
+  return withOkuri && pick.o ? pick.y+"."+pick.o : pick.y;
+}
+
+function startSession(reviewWrong){
+  let q;
+  if(reviewWrong){
+    const ks = Object.keys(wrongCounts);
+    if(ks.length===0){ alert("復習対象の誤答漢字がありません。"); return; }
+    q = POOL.filter(p=>wrongCounts[p.k]>0);
+  }else{
+    q = [...POOL].sort(()=>Math.random()-0.5).slice(0,30);
+  }
+  queue = q;
+  qIdx = 0;
+  wrongInSession = [];
+  nextQuestion();
+}
+
+function nextQuestion(){
+  if(queue.length===0){
+    document.getElementById("quiz").innerHTML = `<div class="text-center p-4"><p class="text-lg font-bold mb-2">セッション終了</p></div>`;
+    document.getElementById("review").disabled = Object.keys(wrongCounts).length===0;
+    return;
+  }
+  const kanji = queue.shift();
+  qIdx++;
+  const type = pickType(kanji);
+  const okuriShow = document.getElementById("okuri").value==="show";
+  const ans = readingOf(kanji,type,okuriShow && type==="kun");
+  if(!ans){ nextQuestion(); return; }
+  // 4択（他漢字の同タイプ読みから選出）
+  const others = POOL.filter(p=>p.k!==kanji.k);
+  const opts = [ans];
+  let tries = 0;
+  while(opts.length<4 && tries<100){
+    tries++;
+    const o = others[Math.floor(Math.random()*others.length)];
+    const r = readingOf(o,type,okuriShow && type==="kun");
+    if(r && !opts.includes(r)) opts.push(r);
+  }
+  // 不足時は全タイプから
+  while(opts.length<4){
+    const o = others[Math.floor(Math.random()*others.length)];
+    const r = readingOf(o,o.on.length?"on":"kun",false);
+    if(r && !opts.includes(r)) opts.push(r);
+  }
+  opts.sort(()=>Math.random()-0.5);
+  current = { kanji, ans, opts, type };
+  render();
+  updateStats();
+}
+
+function render(){
+  const q = document.getElementById("quiz");
+  const typeLabel = current.type==="on"?"音読み":"訓読み";
+  q.innerHTML = `
+    <div class="mb-3 text-center">
+      <p class="text-sm text-slate-500">第 ${qIdx} 問・${typeLabel}</p>
+      <div class="kanji-display my-2">${current.kanji.k}</div>
+      <p class="text-xs text-slate-400">例: ${current.kanji.ex}</p>
+    </div>
+    <div class="grid grid-cols-2 gap-2" role="group" aria-label="選択肢">
+      ${current.opts.map((o,i)=>`<button class="choice-btn bg-slate-100 hover:bg-blue-100 border border-slate-300 rounded py-2 text-sm font-mono" data-i="${i}" aria-label="選択肢${i+1}: ${o}">${o}</button>`).join("")}
+    </div>
+    <div id="fb" class="mt-3 text-center text-sm" aria-live="assertive"></div>
+    <div class="mt-3 text-center"><button id="next" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white rounded px-3 py-1.5 text-sm">次へ</button></div>
+  `;
+  q.querySelectorAll(".choice-btn").forEach(b=>b.addEventListener("click",()=>answer(parseInt(b.dataset.i))));
+  document.getElementById("next").addEventListener("click",nextQuestion);
+}
+
+function answer(i){
+  const chosen = current.opts[i];
+  const correct = chosen===current.ans;
+  const fb = document.getElementById("fb");
+  fb.textContent = correct ? `正解！ ${current.kanji.k} → ${current.ans}` : `不正解。${current.kanji.k} の${current.type==="on"?"音":"訓"}読みは ${current.ans}`;
+  fb.className = "mt-3 text-center text-sm font-bold " + (correct?"text-emerald-600":"text-red-600");
+  history.push({k:current.kanji.k, c:correct, t:Date.now()});
+  if(!correct){
+    wrongCounts[current.kanji.k] = (wrongCounts[current.kanji.k]||0)+1;
+    wrongInSession.push(current.kanji);
+  }else{
+    // 正解で復習モードならカウント減
+    if(wrongCounts[current.kanji.k]>0) wrongCounts[current.kanji.k]--;
+    if(wrongCounts[current.kanji.k]===0) delete wrongCounts[current.kanji.k];
+  }
+  saveHist();
+  document.querySelectorAll(".choice-btn").forEach(b=>b.disabled=true);
+  document.getElementById("next").classList.remove("hidden");
+  updateStats();
+}
+
+function updateStats(){
+  document.getElementById("qIdx").textContent = qIdx;
+  const recent = history.slice(-30);
+  const rate = recent.length ? Math.round(recent.filter(h=>h.c).length/recent.length*100)+"%" : "-";
+  document.getElementById("rate").textContent = rate;
+  const pct = Math.min(qIdx*100/30,100);
+  document.getElementById("bar").style.width = pct+"%";
+  document.getElementById("bar-wrap").setAttribute("aria-valuenow", Math.round(pct));
+  const wrong = Object.entries(wrongCounts).sort((a,b)=>b[1]-a[1]).slice(0,20);
+  document.getElementById("wrong").innerHTML = wrong.length ? wrong.map(([k,c])=>`<li class="bg-red-50 border border-red-200 rounded px-2 py-1 text-red-700"><span class="font-bold">${k}</span> (${c})</li>`).join("") : `<li class="text-slate-400">まだ誤答なし</li>`;
+  document.getElementById("review").disabled = Object.keys(wrongCounts).length===0;
+  document.getElementById("history").innerHTML = history.slice(-30).reverse().map(h=>`<li class="${h.c?'text-emerald-700':'text-red-700'}">${h.c?'○':'×'} ${h.k}</li>`).join("");
+}
+
+document.getElementById("start").addEventListener("click",()=>startSession(false));
+document.getElementById("review").addEventListener("click",()=>startSession(true));
+document.getElementById("reset").addEventListener("click",()=>{
+  if(confirm("履歴をリセットしますか？")){ history=[]; wrongCounts={}; saveHist(); updateStats(); }
+});
+updateStats();
+</script>
+</body>
+</html>
